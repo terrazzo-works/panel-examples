@@ -7,11 +7,13 @@
 //! * the HTTP GET itself goes through the host allowlist (`http-get`)
 //!
 //! There is no hardcoded credential anywhere in this crate, and no socket.
+//!
+//! The UI is **one tree**: a column holding a status badge, the message list,
+//! and the source line. The panel may stack several plugins' trees; the host
+//! owns spacing/colour scales.
 
-use panel_sdk::host_functions::{
-    HttpError, config, config_or, credential, header, http_get,
-};
-use panel_sdk::{BadgeStatus, BadgeView, DisplayBlock, Plugin};
+use panel_sdk::host_functions::{config, config_or, credential, header, http_get, HttpError};
+use panel_sdk::{Align, BadgeStatus, Plugin, Ui, UiBuilder};
 
 const CREDENTIAL_TOKEN: &str = "gotify.token";
 const CONFIG_BASE_URL: &str = "base_url";
@@ -22,15 +24,15 @@ const DEFAULT_MAX_MESSAGES: u32 = 5;
 struct GotifyInbox;
 
 impl Plugin for GotifyInbox {
-    fn fetch(&self) -> Vec<DisplayBlock> {
+    fn render(&self) -> Ui {
         let base_url = match config(CONFIG_BASE_URL) {
             Some(url) if !url.trim().is_empty() => url.trim().trim_end_matches('/').to_owned(),
-            _ => return vec![hint("Set the Gotify base URL in the panel settings (⚙)")],
+            _ => return notice("Set the Gotify base URL in the plugin settings"),
         };
 
         let token = match credential(CREDENTIAL_TOKEN) {
             Some(token) if !token.trim().is_empty() => token.trim().to_owned(),
-            _ => return vec![hint("Add your Gotify application token in the panel settings (⚙)")],
+            _ => return notice("Add your Gotify application token in the plugin settings"),
         };
 
         let max_messages = config_or(CONFIG_MAX_MESSAGES, "5")
@@ -40,24 +42,72 @@ impl Plugin for GotifyInbox {
 
         let url = format!("{base_url}/message?limit={max_messages}");
 
-        let body = match http_get(&url, &[header("X-Gotify-Key", &token)]) {
-            Ok(body) => body,
-            Err(error) => return vec![failure(error)],
-        };
-
-        parse_messages(&body, base_url.as_str())
+        match http_get(&url, &[header("X-Gotify-Key", &token)]) {
+            Ok(body) => layout(&body, &base_url),
+            Err(error) => failure(error),
+        }
     }
 }
 
-/// Formats the `GET /message` payload into blocks.
-fn parse_messages(body: &str, base_url: &str) -> Vec<DisplayBlock> {
+/// Single-node tree: a warning badge for "needs configuration".
+fn notice(message: &str) -> Ui {
+    let mut ui = UiBuilder::new();
+    let badge = ui.badge(BadgeStatus::Warn, message);
+    ui.finish(badge)
+}
+
+/// Single-node tree: an error badge.
+fn failure(error: HttpError) -> Ui {
+    let text = match error {
+        HttpError::InvalidUrl(url) => format!("invalid url: {url}"),
+        HttpError::NotAllowed(url) => format!("host not allowed: {url}"),
+        HttpError::Timeout => "gotify timed out".to_owned(),
+        HttpError::Network(err) => format!("network error: {err}"),
+        HttpError::Status(status) => format!("gotify returned HTTP {}", status.code),
+    };
+
+    let mut ui = UiBuilder::new();
+    let badge = ui.badge(BadgeStatus::Error, text);
+    ui.finish(badge)
+}
+
+/// The normal case: `column[ badge, list, divider, text ]`.
+///
+/// Nodes are pushed bottom-up and referenced by index, so the tree can nest as
+/// deep as needed without touching memory layout.
+fn layout(body: &str, base_url: &str) -> Ui {
+    let (status, summary, lines) = summarise(body);
+    let mut ui = UiBuilder::new();
+
+    let badge = ui.badge(status, summary);
+    let mut children = vec![badge];
+
+    if !lines.is_empty() {
+        let list = ui.list(lines);
+        children.push(list);
+    }
+
+    if let Some(host) = base_url.split("//").nth(1) {
+        let divider = ui.divider();
+        children.push(divider);
+        let source = ui.text(format!("source: {host}"));
+        children.push(source);
+    }
+
+    let root = ui.column(&children, 8, Align::Start);
+    ui.finish(root)
+}
+
+/// `GET /message` payload -> (badge status, badge text, message lines).
+fn summarise(body: &str) -> (BadgeStatus, String, Vec<String>) {
     let payload: serde_json::Value = match serde_json::from_str(body) {
         Ok(payload) => payload,
         Err(err) => {
-            return vec![DisplayBlock::Badge(BadgeView {
-                status: BadgeStatus::Error,
-                text: format!("unexpected response: {err}"),
-            })]
+            return (
+                BadgeStatus::Error,
+                format!("unexpected response: {err}"),
+                Vec::new(),
+            )
         }
     };
 
@@ -68,16 +118,8 @@ fn parse_messages(body: &str, base_url: &str) -> Vec<DisplayBlock> {
         .unwrap_or_default();
 
     if messages.is_empty() {
-        return vec![DisplayBlock::Badge(BadgeView {
-            status: BadgeStatus::Ok,
-            text: "no new messages".to_owned(),
-        })];
+        return (BadgeStatus::Ok, "no new messages".to_owned(), Vec::new());
     }
-
-    let mut blocks = vec![DisplayBlock::Badge(BadgeView {
-        status: BadgeStatus::Warn,
-        text: format!("{} new", messages.len()),
-    })];
 
     let lines: Vec<String> = messages
         .iter()
@@ -100,13 +142,7 @@ fn parse_messages(body: &str, base_url: &str) -> Vec<DisplayBlock> {
         })
         .collect();
 
-    blocks.push(DisplayBlock::List(lines));
-
-    if let Some(host) = base_url.split("//").nth(1) {
-        blocks.push(DisplayBlock::Text(format!("source: {host}")));
-    }
-
-    blocks
+    (BadgeStatus::Warn, format!("{} new", messages.len()), lines)
 }
 
 fn truncate(text: &str, limit: usize) -> String {
@@ -117,28 +153,6 @@ fn truncate(text: &str, limit: usize) -> String {
     let mut truncated: String = text.chars().take(limit).collect();
     truncated.push('…');
     truncated
-}
-
-fn hint(message: &str) -> DisplayBlock {
-    DisplayBlock::Badge(BadgeView {
-        status: BadgeStatus::Warn,
-        text: message.to_owned(),
-    })
-}
-
-fn failure(error: HttpError) -> DisplayBlock {
-    let text = match error {
-        HttpError::InvalidUrl(url) => format!("invalid url: {url}"),
-        HttpError::NotAllowed(url) => format!("host not allowed: {url}"),
-        HttpError::Timeout => "gotify timed out".to_owned(),
-        HttpError::Network(err) => format!("network error: {err}"),
-        HttpError::Status(status) => format!("gotify returned HTTP {}", status.code),
-    };
-
-    DisplayBlock::Badge(BadgeView {
-        status: BadgeStatus::Error,
-        text,
-    })
 }
 
 panel_sdk::export_plugin!(GotifyInbox);
