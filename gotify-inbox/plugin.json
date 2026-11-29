@@ -1,7 +1,7 @@
 {
   "id": "works.terrazzo.gotify-inbox",
   "name": "Gotify Inbox",
-  "version": "0.1.0",
+  "version": "0.0.1",
   "api_version": "1.0",
   "description": "Shows the latest messages from a Gotify server.",
   "author": "terrazzo-works",

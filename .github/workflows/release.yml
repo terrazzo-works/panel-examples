@@ -1,0 +1,124 @@
+name: release
+
+# A tag IS the release. Every example plugin is built into a Wasm component and
+# attached to the release, together with its manifest.
+
+on:
+  push:
+    tags:
+      - "v[0-9]+.[0-9]+.[0-9]+"
+      - "v[0-9]+.[0-9]+.[0-9]+-preview.[0-9]+"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref_name }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    name: build plugins
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # The plugins depend on the SDK through a sibling path, so check it out
+      # next to this repository.
+      - name: checkout panel-sdk-rust
+        run: git clone --depth 1 https://github.com/terrazzo-works/panel-sdk-rust ../panel-sdk-rust
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - uses: Swatinem/rust-cache@v2
+
+      - uses: bytecodealliance/actions/wasm-tools/setup@v1
+
+      - name: validate manifests
+        run: |
+          set -eu
+          for manifest in */plugin.json; do
+            jq -e '.api_version == "1.0" and (.entry | test("\\.wasm$"))' "$manifest" > /dev/null
+            echo "manifest ok: $manifest"
+          done
+
+      - name: build gotify-inbox
+        run: |
+          chmod +x scripts/build-plugin.sh
+          ./scripts/build-plugin.sh gotify-inbox
+
+      - name: the component may only import terrazzo-works:plugin
+        run: |
+          imports="$(wasm-tools component wit gotify-inbox/plugin.wasm | grep -E '^\s+import ')"
+          echo "$imports"
+          if echo "$imports" | grep -v 'terrazzo-works:plugin/'; then
+            echo "::error::plugin imports authority outside terrazzo-works:plugin/*"
+            exit 1
+          fi
+
+      - name: package
+        run: |
+          set -eu
+          mkdir -p dist
+          for dir in */; do
+            name="${dir%/}"
+            [ -f "$name/plugin.wasm" ] || continue
+            out="dist/${name}-${GITHUB_REF_NAME}.tar.gz"
+            tar -czf "$out" -C "$name" plugin.wasm plugin.json
+            ( cd dist && sha256sum "$(basename "$out")" > "$(basename "$out").sha256" )
+          done
+          ls -l dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/*
+          if-no-files-found: error
+
+  release:
+    name: publish release
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist
+
+      - name: notes (previous tag -> tag) + release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+
+          PRERELEASE=false
+          case "$GITHUB_REF_NAME" in
+            *-preview.*) PRERELEASE=true ;;
+          esac
+
+          PREV="$(git describe --tags --abbrev=0 "${GITHUB_REF_NAME}^" 2>/dev/null || true)"
+
+          if [ -n "$PREV" ]; then
+            gh api -X POST "repos/$GITHUB_REPOSITORY/releases/generate-notes" \
+              -f tag_name="$GITHUB_REF_NAME" -f previous_tag_name="$PREV" > notes.json
+          else
+            gh api -X POST "repos/$GITHUB_REPOSITORY/releases/generate-notes" \
+              -f tag_name="$GITHUB_REF_NAME" > notes.json
+          fi
+
+          { echo "## $GITHUB_REF_NAME"; echo ""; jq -r .body notes.json; } > notes.md
+
+          args=( "$GITHUB_REF_NAME" dist/* --title "$GITHUB_REF_NAME" --notes-file notes.md --verify-tag )
+          if [ "$PRERELEASE" = "true" ]; then
+            args+=( --prerelease )
+          fi
+          gh release create "${args[@]}"

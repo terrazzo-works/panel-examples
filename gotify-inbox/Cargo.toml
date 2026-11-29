@@ -1,6 +1,6 @@
 [package]
 name = "gotify-inbox"
-version = "0.1.0"
+version = "0.0.1"
 edition = "2021"
 description = "Terrazzo Panel example plugin: shows the latest Gotify messages"
 license = "MIT"
