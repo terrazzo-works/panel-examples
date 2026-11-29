@@ -1,0 +1,38 @@
+{
+  "id": "works.terrazzo.gotify-inbox",
+  "name": "Gotify Inbox",
+  "version": "0.1.0",
+  "api_version": "1.0",
+  "description": "Shows the latest messages from a Gotify server.",
+  "author": "terrazzo-works",
+  "license": "MIT",
+  "entry": "plugin.wasm",
+  "trigger": { "type": "interval", "seconds": 60 },
+  "limits": { "memory_mib": 32, "timeout_ms": 5000, "fuel": 200000000 },
+  "credentials": [
+    {
+      "key": "gotify.token",
+      "label": "Gotify Application Token",
+      "description": "Created in Gotify under Apps. Stored in the OS keychain, never in this file.",
+      "secret": true,
+      "required": true
+    }
+  ],
+  "config": {
+    "properties": {
+      "base_url": {
+        "type": "string",
+        "title": "Gotify Base URL",
+        "description": "Scheme + host, e.g. https://gotify.example.com (also used for the HTTP allowlist)",
+        "default": ""
+      },
+      "max_messages": {
+        "type": "integer",
+        "title": "Max messages",
+        "default": 5,
+        "minimum": 1,
+        "maximum": 20
+      }
+    }
+  }
+}
