@@ -28,6 +28,27 @@ cp gotify-inbox/plugin.json gotify-inbox/plugin.wasm ~/.local/share/terrazzo/plu
 cargo run --manifest-path ../panel-host/Cargo.toml
 ```
 
+## 作为插件源订阅
+
+`index.yaml` 是一份**插件源索引**，宿主的「源」tab 订阅它之后就能像软件源一样浏览、
+安装这里的所有插件，不用手工拷文件：
+
+```
+https://raw.githubusercontent.com/terrazzo-works/panel-examples/main/index.yaml
+```
+
+索引由脚本生成，别手改：
+
+```bash
+./scripts/index.sh v0.0.1-preview.2     # 需要 gh/curl 能访问该 tag 的 Release 资产
+git add index.yaml && git commit -m "chore(source): refresh index for <tag>"
+```
+
+它把每个 `plugin.json` 里的 `id` / `name` / `version` / `api_version` /
+`description` 和该 tag 的 Release 资产地址、`.sha256` 拼在一起，所以索引与清单不会
+漂移。宿主的格式约定见 `panel-host/README.md` 的「插件源」一节：`schema` + `plugins[]`，
+每条必须有 `id` 与 `download`，`sha256` 可选（有就先校验再安装）。
+
 ## github-status：2.0 契约的布局示例
 
 不带凭据，装完就能跑（拉 `https://www.githubstatus.com/api/v2/summary.json`）。

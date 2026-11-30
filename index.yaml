@@ -1,0 +1,18 @@
+# 由 scripts/index.sh 生成，勿手改。
+schema: 1
+name: Terrazzo 示例源
+plugins:
+  - id: works.terrazzo.github-status
+    name: "GitHub Status"
+    version: 0.0.1
+    api_version: "2.0"
+    description: "Shows the live GitHub status summary: overall indicator plus per-component health."
+    download: https://github.com/terrazzo-works/panel-examples/releases/download/v0.0.1-preview.2/github-status-v0.0.1-preview.2.tar.gz
+    sha256: 97cd8a9f04b315a0fb94e3658f41d7bbebfa41b666c11a13ed13d2e47cbd4ad2
+  - id: works.terrazzo.gotify-inbox
+    name: "Gotify Inbox"
+    version: 0.0.1
+    api_version: "2.0"
+    description: "Shows the latest messages from a Gotify server."
+    download: https://github.com/terrazzo-works/panel-examples/releases/download/v0.0.1-preview.2/gotify-inbox-v0.0.1-preview.2.tar.gz
+    sha256: 82ca246d63c28c87f3ed2eeba1264a4bddb3fe8f6cf66cf04ad482c924009c11
