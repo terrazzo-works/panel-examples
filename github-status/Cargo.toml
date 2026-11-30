@@ -1,0 +1,19 @@
+[package]
+name = "github-status"
+version = "0.0.1"
+edition = "2021"
+description = "Terrazzo Panel example plugin: GitHub status dashboard"
+license = "MIT"
+
+[lib]
+# A plugin is a component, so the output must be a cdylib.
+crate-type = ["cdylib"]
+
+[dependencies]
+panel-sdk = { path = "../../panel-sdk-rust" }
+serde_json = "1"
+
+[profile.release]
+opt-level = "s"
+lto = true
+strip = true

@@ -43,23 +43,42 @@ jobs:
         run: |
           set -eu
           for manifest in */plugin.json; do
-            jq -e '.api_version == "1.0" and (.entry | test("\\.wasm$"))' "$manifest" > /dev/null
+            jq -e '.api_version == "2.0" and (.entry | test("\\.wasm$"))' "$manifest" > /dev/null
             echo "manifest ok: $manifest"
           done
 
-      - name: build gotify-inbox
+      - name: unit tests
         run: |
-          chmod +x scripts/build-plugin.sh
-          ./scripts/build-plugin.sh gotify-inbox
+          set -eu
+          for dir in */; do
+            name="${dir%/}"
+            [ -f "$name/Cargo.toml" ] || continue
+            echo "==> testing $name"
+            cargo test --manifest-path "$name/Cargo.toml"
+          done
 
-      - name: the component may only import terrazzo-works:plugin
+      - name: build every example
         run: |
-          imports="$(wasm-tools component wit gotify-inbox/plugin.wasm | grep -E '^\s+import ')"
-          echo "$imports"
-          if echo "$imports" | grep -v 'terrazzo-works:plugin/'; then
-            echo "::error::plugin imports authority outside terrazzo-works:plugin/*"
-            exit 1
-          fi
+          set -eu
+          chmod +x scripts/build-plugin.sh
+          for dir in */; do
+            name="${dir%/}"
+            [ -f "$name/plugin.json" ] || continue
+            ./scripts/build-plugin.sh "$name"
+          done
+
+      - name: a component may only import terrazzo-works:plugin
+        run: |
+          set -eu
+          for wasm in */plugin.wasm; do
+            echo "==> $wasm"
+            imports="$(wasm-tools component wit "$wasm" | grep -E '^\s+import ' || true)"
+            echo "$imports"
+            if echo "$imports" | grep -v 'terrazzo-works:plugin/'; then
+              echo "::error::$wasm imports authority outside terrazzo-works:plugin/*"
+              exit 1
+            fi
+          done
 
       - name: package
         run: |

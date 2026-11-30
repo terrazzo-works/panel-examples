@@ -1,0 +1,30 @@
+{
+  "id": "works.terrazzo.github-status",
+  "name": "GitHub Status",
+  "version": "0.0.1",
+  "api_version": "2.0",
+  "description": "Shows the live GitHub status summary: overall indicator plus per-component health.",
+  "author": "terrazzo-works",
+  "license": "MIT",
+  "entry": "plugin.wasm",
+  "trigger": { "type": "interval", "seconds": 120 },
+  "limits": { "memory_mib": 32, "timeout_ms": 5000, "fuel": 200000000 },
+  "config": {
+    "properties": {
+      "base_url": {
+        "type": "string",
+        "title": "Status API base URL",
+        "description": "Scheme + host; /api/v2/summary.json is appended. Also derives the HTTP allowlist host.",
+        "default": "https://www.githubstatus.com"
+      },
+      "max_components": {
+        "type": "integer",
+        "title": "Components to show",
+        "description": "GitHub groups are skipped, so this counts leaf components.",
+        "default": 6,
+        "minimum": 1,
+        "maximum": 12
+      }
+    }
+  }
+}

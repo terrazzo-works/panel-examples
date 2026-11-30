@@ -4,6 +4,7 @@
 
 | 插件 | 说明 | 需要配置 |
 | --- | --- | --- |
+| `github-status` | 拉 GitHub 状态摘要，用 `row`/`column`/`grid` 拼一个仪表盘：总状态徽章 + 组件网格 + 事件列表 | 无（公共 API；可选 `base_url`、`max_components`） |
 | `gotify-inbox` | 轮询 Gotify `GET /message`，展示未读消息 | `base_url`、`max_messages`、凭据 `gotify.token` |
 
 ## 构建
@@ -26,6 +27,31 @@ mkdir -p ~/.local/share/terrazzo/plugins/gotify-inbox
 cp gotify-inbox/plugin.json gotify-inbox/plugin.wasm ~/.local/share/terrazzo/plugins/gotify-inbox/
 cargo run --manifest-path ../panel-host/Cargo.toml
 ```
+
+## github-status：2.0 契约的布局示例
+
+不带凭据，装完就能跑（拉 `https://www.githubstatus.com/api/v2/summary.json`）。
+它想说明的是「插件只声明结构」这件事：
+
+```
+column                                   ← 根节点
+├── row[ badge(总状态), text(组件数) ]
+├── divider
+├── grid(columns=2)                      ← 网格里每一格又是一个 row
+│   ├── row[ text(组件名), badge(状态) ]
+│   └── …
+├── divider                             ← 有 incident 时才出现
+├── list(事件标题)
+└── text(source: www.githubstatus.com)
+```
+
+- 节点是**扁平 arena + 索引**：`ui.root` 指向根，容器的 `children` 是索引，所以
+  `grid → row → text/badge` 这种三层嵌套不需要递归类型。
+- 颜色、圆角、间距全由宿主决定；插件里没有任何 `Color`。
+- 每条失败路径都降级成一个 error 徽章（JSON 坏了、主机不在白名单、超时……），
+  不会 trap 掉整个面板。
+
+`base_url` 同时用于 HTTP 白名单：宿主只允许 GET 这台的 host。
 
 ## 配置 gotify-inbox
 
